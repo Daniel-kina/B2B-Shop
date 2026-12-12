@@ -1,5 +1,5 @@
 {
-  "name": "reactvite-express-monorepo-template",
+  "name": "b2b-shop",
   "private": true,
   "workspaces": [
     "backend",
@@ -7,11 +7,20 @@
   ],
   "scripts": {
     "dev": "concurrently -n \"BACKEND,FRONTEND\" -c \"blue,green\" \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
     "concurrently": "^8.2.2",
-    "prettier": "^3.0.0"
+    "jsdom": "^29.1.1",
+    "prettier": "^3.0.0",
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express-rate-limit": "^8.7.5"
   }
 }

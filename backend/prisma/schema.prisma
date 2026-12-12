@@ -1,7 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Prisma schema for the initial B2B shop data model.
+// The connection URL is configured in prisma7.config.ts.
 
 generator client {
   provider = "prisma-client"
@@ -11,3 +9,139 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum UserRole {
+  BUYER
+  APPROVER
+  COMPANY_ADMIN
+}
+
+enum OrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SUBMITTED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Company {
+  id             String          @id @default(cuid())
+  name           String
+  approvalLimit  Decimal         @default(2000) @db.Decimal(12, 2)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  users          User[]
+  customerPrices CustomerPrice[]
+  orders         Order[]
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String
+  passwordHash   String
+  role           UserRole  @default(BUYER)
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id])
+  createdAt      DateTime  @default(now())
+  orders         Order[]   @relation("OrderCreatedBy")
+  approvedOrders Order[]   @relation("OrderApprovedBy")
+  sessions       Session[]
+
+  @@index([companyId])
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Product {
+  id             String          @id @default(cuid())
+  sku            String          @unique
+  name           String
+  description    String?
+  stockQuantity  Int             @default(0)
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  basePrice      Decimal         @db.Decimal(12, 2)
+  customerPrices CustomerPrice[]
+  orderItems     OrderItem[]
+}
+
+model CustomerPrice {
+  companyId       String
+  productId       String
+  unitPrice       Decimal   @db.Decimal(12, 2)
+  discountPercent Decimal?  @db.Decimal(5, 2)
+  validFrom       DateTime  @default(now())
+  validUntil      DateTime?
+  company         Company   @relation(fields: [companyId], references: [id])
+  product         Product   @relation(fields: [productId], references: [id])
+
+  @@id([companyId, productId])
+  @@index([productId])
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  companyId    String
+  createdById  String
+  status       OrderStatus @default(DRAFT)
+  totalAmount  Decimal     @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  company      Company     @relation(fields: [companyId], references: [id])
+  createdBy    User        @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  items        OrderItem[]
+  approvedAt   DateTime?
+  approvedById String?
+  approvedBy   User?       @relation("OrderApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([companyId, createdAt])
+  @@index([createdById])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  sku       String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@index([productId])
+}
+
+/**
+ * model OrderApproval {
+ * id          String         @id @default(cuid())
+ * orderId     String         @unique
+ * approverId  String?
+ * status      ApprovalStatus @default(PENDING)
+ * requestedAt DateTime       @default(now())
+ * decidedAt   DateTime?
+ * order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+ * approver    User?          @relation("OrderApprovedBy", fields: [approverId], references: [id])
+ * @@index([approverId, status])
+ * }
+ */
