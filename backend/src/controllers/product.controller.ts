@@ -1,32 +1,48 @@
 import type { Request, Response } from "express";
 import { getProducts, getProductById } from "../services/product.service.js";
+import { productPaginationSchema } from "../validators/product.schemas.js";
 
-function showProducts(req: Request, res: Response) {
-  const { page, Limit } = req.body;
-  const companyId = req.auth?.user?.companyId;
-
-  const products = getProducts(page, Limit, companyId);
-
-  if (!products) {
-    return res.status(404).json({ error: "No products found" });
+async function showProducts(req: Request, res: Response) {
+  const parsedQuery = productPaginationSchema.safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: "Invalid pagination parameters" });
   }
-  res.json({ products });
+
+  try {
+    const companyId = req.auth?.user.companyId;
+    const products = await getProducts(
+      parsedQuery.data.page,
+      parsedQuery.data.limit,
+      companyId
+    );
+
+    return res.json({ products });
+  } catch (error) {
+    console.error("Error retrieving products:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
 }
 
-function showProductDetails(req: Request, res: Response) {
+async function showProductDetails(req: Request, res: Response) {
   const { id } = req.params;
-  const companyId = req.auth?.user?.companyId;
 
   if (typeof id !== "string" || id.trim() === "") {
     return res.status(400).json({ error: "Invalid product ID" });
   }
 
-  const product = getProductById(id, companyId);
+  try {
+    const companyId = req.auth?.user.companyId;
+    const product = await getProductById(id, companyId);
 
-  if (!product) {
-    return res.status(404).json({ error: "Product not found" });
+    if (!product) {
+      return res.status(404).json({ error: "Product not found" });
+    }
+
+    return res.json({ product });
+  } catch (error) {
+    console.error("Error retrieving product:", error);
+    return res.status(500).json({ error: "Internal server error" });
   }
-  res.json({ product });
 }
 
 export { showProducts, showProductDetails };

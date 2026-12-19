@@ -1,0 +1,2922 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.github/
+  copilot-instructions.md
+backend/
+  lib/
+    prisma.ts
+  prisma/
+    migrations/
+      20261206132756_initial_setup/
+        migration.sql
+      20261209131207_setup_without_order_approval_model/
+        migration.sql
+      20261209135858_added_session_model/
+        migration.sql
+      migration_lock.toml
+    schema.prisma
+    seed.ts
+  src/
+    controllers/
+      .gitkeep
+      auth.controller.ts
+      cart.controller.ts
+      order.controller.ts
+      product.controller.ts
+    middleware/
+      .gitkeep
+      authenticate.ts
+      authorize-role.ts
+      optionalAuthenticate.ts
+    queries/
+      loginQueries.ts
+      orderQueries.ts
+      productQueries.ts
+    routes/
+      auth.routes.ts
+      cart.routes.ts
+      order.routes.ts
+      product.routes.ts
+      stdRouter.ts
+    services/
+      .gitkeep
+      auth.service.ts
+      cart.service.ts
+      order.service.ts
+      product.service.ts
+    types/
+      auth.ts
+    validators/
+      .gitkeep
+      auth.schemas.ts
+      cart.schemas.ts
+      product.schemas.ts
+    app.ts
+  .gitignore
+  package.json
+  prisma7.config.ts
+  script.ts
+  skills-lock.json
+  tsconfig.json
+frontend/
+  src/
+    components/
+      ui/
+        .gitkeep
+    features/
+      auth/
+        .gitkeep
+      catalog/
+        .gitkeep
+      orders/
+        .gitkeep
+      quick-order/
+        .gitkeep
+    hooks/
+      .gitkeep
+    pages/
+      .gitkeep
+    services/
+      api.ts
+    tests/
+      setup.ts
+    App.css
+    App.test.tsx
+    App.tsx
+    index.css
+    main.tsx
+  eslint.config.js
+  index.html
+  package.json
+  README.md
+  tsconfig.json
+  vite.config.js
+.env.example
+.gitignore
+.prettierrc
+.repomixignore
+package.json
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="backend/src/controllers/cart.controller.ts">
+import type { Request, Response } from "express";
+import {
+  addCartItem,
+  getCart,
+  removeCartItem,
+  setCartItemQuantity,
+} from "../services/cart.service.js";
+import {
+  addCartItemSchema,
+  deleteCartItemParamsSchema,
+  updateCartItemBodySchema,
+  updateCartItemParamsSchema,
+} from "../validators/cart.schemas.js";
+
+function getIdentity(req: Request, res: Response) {
+  const user = req.auth?.user;
+  if (!user) {
+    res.status(401).json({ error: "Authentication required" });
+    return null;
+  }
+  return { userId: user.id, companyId: user.companyId };
+}
+
+async function showCart(req: Request, res: Response) {
+  const identity = getIdentity(req, res);
+  if (!identity) return;
+
+  try {
+    return res.status(200).json({
+      cart: await getCart(identity.userId, identity.companyId),
+    });
+  } catch (error) {
+    console.error("Error retrieving cart:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+async function addItem(req: Request, res: Response) {
+  const identity = getIdentity(req, res);
+  if (!identity) return;
+
+  const parsed = addCartItemSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Invalid cart item data" });
+  }
+
+  try {
+    const result = await addCartItem(
+      identity.userId,
+      identity.companyId,
+      parsed.data.productId,
+      parsed.data.quantity
+    );
+
+    if (result.kind === "not_found") {
+      return res.status(404).json({ error: "Product not found" });
+    }
+    if (result.kind === "quantity_limit") {
+      return res
+        .status(400)
+        .json({ error: "Cart item quantity exceeds limit" });
+    }
+
+    return res.status(result.created ? 201 : 200).json({ cart: result.cart });
+  } catch (error) {
+    console.error("Error adding cart item:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+async function updateItem(req: Request, res: Response) {
+  const identity = getIdentity(req, res);
+  if (!identity) return;
+
+  const parsedParams = updateCartItemParamsSchema.safeParse(req.params);
+  const parsedBody = updateCartItemBodySchema.safeParse(req.body);
+  if (!parsedParams.success || !parsedBody.success) {
+    return res.status(400).json({ error: "Invalid cart item data" });
+  }
+
+  try {
+    const result = await setCartItemQuantity(
+      identity.userId,
+      identity.companyId,
+      parsedParams.data.productId,
+      parsedBody.data.quantity
+    );
+    if (result.kind === "not_found") {
+      return res.status(404).json({ error: "Product or cart item not found" });
+    }
+
+    return res.status(200).json({ cart: result.cart });
+  } catch (error) {
+    console.error("Error updating cart item:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+async function deleteItem(req: Request, res: Response) {
+  const identity = getIdentity(req, res);
+  if (!identity) return;
+
+  const parsedParams = deleteCartItemParamsSchema.safeParse(req.params);
+  if (!parsedParams.success) {
+    return res.status(400).json({ error: "Invalid product ID" });
+  }
+
+  try {
+    const cart = await removeCartItem(
+      identity.userId,
+      identity.companyId,
+      parsedParams.data.productId
+    );
+    if (!cart) {
+      return res.status(404).json({ error: "Cart item not found" });
+    }
+
+    return res.status(200).json({ cart });
+  } catch (error) {
+    console.error("Error deleting cart item:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export { addItem, deleteItem, showCart, updateItem };
+</file>
+
+<file path="backend/src/controllers/order.controller.ts">
+import type { Request, Response } from "express";
+import { getOrders } from "../services/order.service.js";
+
+function showOrders(req: Request, res: Response) {
+  const { page, limit } = req.query;
+  const userId = req.auth?.user.id;
+  const companyId = req.auth?.user.companyId;
+
+  if (!userId || !companyId) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  const orders = getOrders(Number(page), Number(limit), userId, companyId);
+
+  res.json(orders);
+}
+
+function showOrderDetails(req: Request, res: Response) {
+  const { id } = req.params;
+
+  if (typeof id !== "string" || id.trim() === "") {
+    return res.status(400).json({ error: "Invalid order ID" });
+  }
+
+  // Placeholder for actual order retrieval logic
+  res.json({ orderId: id, message: "Order details would be here." });
+}
+
+function createOrder(req: Request, res: Response) {
+  // Placeholder for actual order creation logic
+  res.status(201).json({ message: "Order created successfully." });
+}
+
+function updateOrder(req: Request, res: Response) {
+  const { id } = req.params;
+
+  if (typeof id !== "string" || id.trim() === "") {
+    return res.status(400).json({ error: "Invalid order ID" });
+  }
+
+  // Placeholder for actual order update logic
+  res.json({ orderId: id, message: "Order updated successfully." });
+}
+
+function deleteOrder(req: Request, res: Response) {
+  const { id } = req.params;
+
+  if (typeof id !== "string" || id.trim() === "") {
+    return res.status(400).json({ error: "Invalid order ID" });
+  }
+
+  // Placeholder for actual order deletion logic
+  res.json({ orderId: id, message: "Order deleted successfully." });
+}
+
+function deleteItemInOrder(req: Request, res: Response) {
+  const { orderId, itemId } = req.params;
+
+  if (typeof orderId !== "string" || orderId.trim() === "") {
+    return res.status(400).json({ error: "Invalid order ID" });
+  }
+
+  if (typeof itemId !== "string" || itemId.trim() === "") {
+    return res.status(400).json({ error: "Invalid item ID" });
+  }
+
+  // Placeholder for actual item deletion logic
+  res.json({
+    orderId,
+    itemId,
+    message: "Item deleted from order successfully.",
+  });
+}
+
+export {
+  showOrders,
+  showOrderDetails,
+  createOrder,
+  updateOrder,
+  deleteOrder,
+  deleteItemInOrder,
+};
+</file>
+
+<file path="backend/src/queries/orderQueries.ts">
+import { prisma } from "../../lib/prisma.js";
+import type { Prisma } from "../../generated/prisma/client.js";
+
+type OrderDatabase = typeof prisma | Prisma.TransactionClient;
+
+function currentOrderInclude(companyId: string) {
+  const now = new Date();
+  return {
+    items: {
+      include: {
+        product: {
+          include: {
+            customerPrices: {
+              where: {
+                companyId,
+                validFrom: { lte: now },
+                OR: [{ validUntil: null }, { validUntil: { gte: now } }],
+              },
+              select: { unitPrice: true },
+            },
+          },
+        },
+      },
+    },
+  } satisfies Prisma.OrderInclude;
+}
+
+export type CurrentOrder = Prisma.OrderGetPayload<{
+  include: ReturnType<typeof currentOrderInclude>;
+}>;
+
+function withOrderTransaction<T>(
+  callback: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  return prisma.$transaction(callback);
+}
+
+async function findCurrentOrder(
+  userId: string,
+  companyId: string,
+  db: OrderDatabase = prisma
+): Promise<CurrentOrder | null> {
+  return db.order.findFirst({
+    where: {
+      createdById: userId,
+      companyId,
+      status: "DRAFT",
+    },
+    include: currentOrderInclude(companyId),
+  });
+}
+
+async function findActiveProductWithCustomerPrice(
+  productId: string,
+  companyId: string,
+  db: OrderDatabase = prisma
+) {
+  const now = new Date();
+  return db.product.findFirst({
+    where: {
+      id: productId,
+      isActive: true,
+    },
+    include: {
+      customerPrices: {
+        where: {
+          companyId,
+          validFrom: { lte: now },
+          OR: [{ validUntil: null }, { validUntil: { gte: now } }],
+        },
+        select: { unitPrice: true },
+      },
+    },
+  });
+}
+
+async function findCartItem(
+  orderId: string,
+  productId: string,
+  db: OrderDatabase = prisma
+) {
+  return db.orderItem.findFirst({
+    where: { orderId, productId },
+  });
+}
+
+async function createDraftOrder(
+  userId: string,
+  companyId: string,
+  db: OrderDatabase
+) {
+  return db.order.create({
+    data: {
+      companyId,
+      createdById: userId,
+      status: "DRAFT",
+    },
+  });
+}
+
+async function createOrderItem(
+  orderId: string,
+  productId: string,
+  sku: string,
+  quantity: number,
+  unitPrice: Prisma.Decimal,
+  db: OrderDatabase
+) {
+  return db.orderItem.create({
+    data: { orderId, productId, sku, quantity, unitPrice },
+  });
+}
+
+async function updateOrderItem(
+  itemId: string,
+  quantity: number,
+  unitPrice: Prisma.Decimal,
+  db: OrderDatabase
+) {
+  return db.orderItem.update({
+    where: { id: itemId },
+    data: { quantity, unitPrice },
+  });
+}
+
+async function deleteOrderItem(itemId: string, db: OrderDatabase) {
+  return db.orderItem.delete({ where: { id: itemId } });
+}
+
+async function updateOrderTotal(
+  orderId: string,
+  totalAmount: Prisma.Decimal,
+  db: OrderDatabase
+) {
+  return db.order.update({
+    where: { id: orderId },
+    data: { totalAmount },
+  });
+}
+
+async function findAllOrders(
+  page: number,
+  limit: number,
+  userId: string,
+  companyId: string
+) {
+  return prisma.order.findMany({
+    skip: (page - 1) * limit,
+    take: limit,
+    orderBy: { createdAt: "desc" },
+    where: { createdById: userId, companyId },
+  });
+}
+
+async function findOrderById(orderId: string) {
+  return prisma.order.findFirst({ where: { id: orderId } });
+}
+
+async function createOrder(orderData: Prisma.OrderCreateInput) {
+  return prisma.order.create({ data: orderData });
+}
+
+export {
+  createDraftOrder,
+  createOrder,
+  createOrderItem,
+  currentOrderInclude,
+  deleteOrderItem,
+  findActiveProductWithCustomerPrice,
+  findAllOrders,
+  findCartItem,
+  findCurrentOrder,
+  findOrderById,
+  updateOrderItem,
+  updateOrderTotal,
+  withOrderTransaction,
+};
+</file>
+
+<file path="backend/src/routes/cart.routes.ts">
+import { Router } from "express";
+import {
+  addItem,
+  deleteItem,
+  showCart,
+  updateItem,
+} from "../controllers/cart.controller.js";
+import { authenticate } from "../middleware/authenticate.js";
+
+const cartRouter = Router();
+
+cartRouter.use(authenticate);
+cartRouter.get("/", showCart);
+cartRouter.post("/items", addItem);
+cartRouter.patch("/items/:productId", updateItem);
+cartRouter.delete("/items/:productId", deleteItem);
+
+export default cartRouter;
+</file>
+
+<file path="backend/src/routes/order.routes.ts">
+import { Router } from "express";
+
+const orderRouter = Router();
+
+orderRouter.get("/", (req, res) => {
+  res.json("Order route");
+});
+
+export default orderRouter;
+</file>
+
+<file path="backend/src/services/cart.service.ts">
+import { Prisma } from "../../generated/prisma/client.js";
+import {
+  createDraftOrder,
+  createOrderItem,
+  currentOrderInclude,
+  deleteOrderItem,
+  findActiveProductWithCustomerPrice,
+  findCartItem,
+  findCurrentOrder,
+  updateOrderItem,
+  updateOrderTotal,
+  withOrderTransaction,
+  type CurrentOrder,
+} from "../queries/orderQueries.js";
+
+const MAX_ORDER_ITEM_QUANTITY = 2_147_483_647;
+
+type Cart = Omit<CurrentOrder, "items" | "totalAmount"> & {
+  items: Array<{
+    id: string;
+    productId: string;
+    sku: string;
+    quantity: number;
+    unitPrice: Prisma.Decimal;
+    lineTotal: Prisma.Decimal;
+    product: Omit<CurrentOrder["items"][number]["product"], "customerPrices">;
+  }>;
+  totalAmount: Prisma.Decimal;
+};
+
+function toCart(order: CurrentOrder): Cart {
+  let totalAmount = new Prisma.Decimal(0);
+  const items = order.items.map((item) => {
+    const { customerPrices, ...product } = item.product;
+    const unitPrice = customerPrices[0]?.unitPrice ?? product.basePrice;
+    const lineTotal = unitPrice.mul(item.quantity);
+    totalAmount = totalAmount.plus(lineTotal);
+
+    return {
+      id: item.id,
+      productId: item.productId,
+      sku: item.sku,
+      quantity: item.quantity,
+      unitPrice,
+      lineTotal,
+      product,
+    };
+  });
+
+  const { items: _orderItems, totalAmount: _storedTotal, ...orderData } = order;
+  return { ...orderData, items, totalAmount };
+}
+
+async function getCart(
+  userId: string,
+  companyId: string
+): Promise<Cart | null> {
+  const order = await findCurrentOrder(userId, companyId);
+  return order ? toCart(order) : null;
+}
+
+async function addCartItem(
+  userId: string,
+  companyId: string,
+  productId: string,
+  quantity: number
+): Promise<
+  | { kind: "not_found" }
+  | { kind: "quantity_limit" }
+  | { kind: "success"; created: boolean; cart: Cart }
+> {
+  return withOrderTransaction(async (tx) => {
+    const product = await findActiveProductWithCustomerPrice(
+      productId,
+      companyId,
+      tx
+    );
+    if (!product) {
+      return { kind: "not_found" };
+    }
+
+    const unitPrice = product.customerPrices[0]?.unitPrice ?? product.basePrice;
+    const existingOrder = await findCurrentOrder(userId, companyId, tx);
+    const currentItem = existingOrder
+      ? await findCartItem(existingOrder.id, productId, tx)
+      : null;
+    const newQuantity = (currentItem?.quantity ?? 0) + quantity;
+
+    if (newQuantity > MAX_ORDER_ITEM_QUANTITY) {
+      return { kind: "quantity_limit" };
+    }
+
+    const orderId =
+      existingOrder?.id ?? (await createDraftOrder(userId, companyId, tx)).id;
+
+    if (currentItem) {
+      await updateOrderItem(currentItem.id, newQuantity, unitPrice, tx);
+    } else {
+      await createOrderItem(
+        orderId,
+        product.id,
+        product.sku,
+        quantity,
+        unitPrice,
+        tx
+      );
+    }
+
+    const updatedOrder = await tx.order.findUnique({
+      where: { id: orderId },
+      include: currentOrderInclude(companyId),
+    });
+    if (!updatedOrder) {
+      throw new Error("Cart order disappeared during item update");
+    }
+
+    const cart = toCart(updatedOrder);
+    await updateOrderTotal(orderId, cart.totalAmount, tx);
+
+    return {
+      kind: "success",
+      created: !currentItem,
+      cart: { ...cart, totalAmount: cart.totalAmount },
+    };
+  });
+}
+
+async function setCartItemQuantity(
+  userId: string,
+  companyId: string,
+  productId: string,
+  quantity: number
+): Promise<{ kind: "not_found" } | { kind: "success"; cart: Cart }> {
+  return withOrderTransaction(async (tx) => {
+    const order = await findCurrentOrder(userId, companyId, tx);
+    if (!order) {
+      return { kind: "not_found" };
+    }
+
+    const item = await findCartItem(order.id, productId, tx);
+    if (!item) {
+      return { kind: "not_found" };
+    }
+
+    if (quantity === 0) {
+      await deleteOrderItem(item.id, tx);
+    } else {
+      const product = await findActiveProductWithCustomerPrice(
+        productId,
+        companyId,
+        tx
+      );
+      if (!product) {
+        return { kind: "not_found" };
+      }
+
+      const unitPrice =
+        product.customerPrices[0]?.unitPrice ?? product.basePrice;
+      await updateOrderItem(item.id, quantity, unitPrice, tx);
+    }
+
+    const updatedOrder = await tx.order.findUnique({
+      where: { id: order.id },
+      include: currentOrderInclude(companyId),
+    });
+    if (!updatedOrder) {
+      throw new Error("Cart order disappeared during quantity update");
+    }
+
+    const cart = toCart(updatedOrder);
+    await updateOrderTotal(order.id, cart.totalAmount, tx);
+    return { kind: "success", cart };
+  });
+}
+
+async function removeCartItem(
+  userId: string,
+  companyId: string,
+  productId: string
+): Promise<Cart | null> {
+  return withOrderTransaction(async (tx) => {
+    const order = await findCurrentOrder(userId, companyId, tx);
+    if (!order) {
+      return null;
+    }
+
+    const item = await findCartItem(order.id, productId, tx);
+    if (!item) {
+      return null;
+    }
+
+    await deleteOrderItem(item.id, tx);
+    const updatedOrder = await tx.order.findUnique({
+      where: { id: order.id },
+      include: currentOrderInclude(companyId),
+    });
+    if (!updatedOrder) {
+      throw new Error("Cart order disappeared during item removal");
+    }
+
+    const cart = toCart(updatedOrder);
+    await updateOrderTotal(order.id, cart.totalAmount, tx);
+    return cart;
+  });
+}
+
+export { addCartItem, getCart, removeCartItem, setCartItemQuantity };
+</file>
+
+<file path="backend/src/services/order.service.ts">
+import { findAllOrders, findOrderById } from "../queries/orderQueries.js";
+
+async function getOrders(
+  page: number,
+  limit: number,
+  userId: string,
+  companyId: string
+) {
+  return findAllOrders(page, limit, userId, companyId);
+}
+
+async function getOrderById(orderId: string) {
+  return findOrderById(orderId);
+}
+
+function createOrder(orderData: OrderInput) {
+  // Placeholder for actual order creation logic
+  return { message: "Order created successfully." };
+}
+
+function addItemToOrder(orderId: string, itemData: ItemInput) {
+  if (typeof orderId !== "string" || orderId.trim() === "") {
+    throw new Error("Invalid order ID");
+  }
+
+  // Placeholder for actual item addition logic
+  return { orderId, message: "Item added to order successfully." };
+}
+
+export { getOrders, getOrderById, createOrder, addItemToOrder };
+</file>
+
+<file path="backend/src/validators/cart.schemas.ts">
+import { z } from "zod";
+
+const productIdParamsSchema = z.object({
+  productId: z.string().trim().min(1),
+});
+
+export const addCartItemSchema = z.object({
+  productId: z.string().trim().min(1),
+  quantity: z.number().int().min(1).max(2_147_483_647),
+});
+
+export const updateCartItemParamsSchema = productIdParamsSchema;
+
+export const updateCartItemBodySchema = z.object({
+  quantity: z.number().int().min(0).max(2_147_483_647),
+});
+
+export const deleteCartItemParamsSchema = productIdParamsSchema;
+</file>
+
+<file path="backend/src/validators/product.schemas.ts">
+import { z } from "zod";
+
+export const productPaginationSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+</file>
+
+<file path=".repomixignore">
+.agents
+.svg
+assets
+public
+</file>
+
+<file path=".github/copilot-instructions.md">
+# B2B Shop Monorepo
+
+## Workspace layout
+
+- The root npm workspace contains `frontend/` (React, Vite, TypeScript) and `backend/` (Express, TypeScript, PostgreSQL/Prisma).
+- Keep browser UI and client-only state in the frontend; keep persistence, authorization, pricing rules, and ERP integration in the backend.
+- Frontend API requests use `/api`; Vite proxies that prefix to the backend on port `3000` during development.
+- Backend feature code belongs in `src/routes/`, `src/controllers/`, `src/services/`, `src/middleware/`, `src/validators/`, or `src/utils/` according to responsibility.
+- Frontend feature code belongs under `src/features/`; reusable UI primitives belong under `src/components/ui/`.
+
+## B2B domain
+
+- Scope customer data, users, customer-specific pricing, and orders to a company.
+- Treat authorization, approval thresholds, price calculation, stock availability, and ERP exports as server-side responsibilities.
+- Store money as fixed-precision database decimals; do not use floating-point arithmetic for authoritative totals.
+- Keep order and approval state changes explicit and auditable. Never trust a company ID, role, price, or approval decision supplied by the browser.
+- Use Prisma schema and migrations for database changes; do not edit generated Prisma client files.
+
+## Development
+
+- Run commands from the monorepo root or use explicit npm workspaces, e.g. `npm run dev -w backend`, `npm run typecheck -w backend`, and `npm run build -w frontend`.
+- Keep secrets in ignored `.env` files; use `.env.example` only for safe placeholder values.
+- Add focused tests for new behavior and preserve existing template behavior unless a task explicitly changes it.
+</file>
+
+<file path="backend/prisma/migrations/20261206132756_initial_setup/migration.sql">
+-- CreateEnum
+CREATE TYPE "UserRole" AS ENUM ('BUYER', 'APPROVER', 'COMPANY_ADMIN');
+
+-- CreateEnum
+CREATE TYPE "OrderStatus" AS ENUM ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUBMITTED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "ApprovalStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
+
+-- CreateTable
+CREATE TABLE "Company" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "approvalLimit" DECIMAL(12,2) NOT NULL DEFAULT 2000,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Company_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "User" (
+    "id" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "passwordHash" TEXT NOT NULL,
+    "role" "UserRole" NOT NULL DEFAULT 'BUYER',
+    "companyId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Product" (
+    "id" TEXT NOT NULL,
+    "sku" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "stockQuantity" INTEGER NOT NULL DEFAULT 0,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Product_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CustomerPrice" (
+    "companyId" TEXT NOT NULL,
+    "productId" TEXT NOT NULL,
+    "unitPrice" DECIMAL(12,2) NOT NULL,
+    "discountPercent" DECIMAL(5,2),
+    "validFrom" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "validUntil" TIMESTAMP(3),
+
+    CONSTRAINT "CustomerPrice_pkey" PRIMARY KEY ("companyId","productId")
+);
+
+-- CreateTable
+CREATE TABLE "Order" (
+    "id" TEXT NOT NULL,
+    "companyId" TEXT NOT NULL,
+    "createdById" TEXT NOT NULL,
+    "status" "OrderStatus" NOT NULL DEFAULT 'DRAFT',
+    "totalAmount" DECIMAL(12,2) NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Order_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "OrderItem" (
+    "id" TEXT NOT NULL,
+    "orderId" TEXT NOT NULL,
+    "productId" TEXT NOT NULL,
+    "sku" TEXT NOT NULL,
+    "quantity" INTEGER NOT NULL,
+    "unitPrice" DECIMAL(12,2) NOT NULL,
+
+    CONSTRAINT "OrderItem_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "OrderApproval" (
+    "id" TEXT NOT NULL,
+    "orderId" TEXT NOT NULL,
+    "approverId" TEXT,
+    "status" "ApprovalStatus" NOT NULL DEFAULT 'PENDING',
+    "requestedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "decidedAt" TIMESTAMP(3),
+
+    CONSTRAINT "OrderApproval_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+
+-- CreateIndex
+CREATE INDEX "User_companyId_idx" ON "User"("companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Product_sku_key" ON "Product"("sku");
+
+-- CreateIndex
+CREATE INDEX "CustomerPrice_productId_idx" ON "CustomerPrice"("productId");
+
+-- CreateIndex
+CREATE INDEX "Order_companyId_createdAt_idx" ON "Order"("companyId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Order_createdById_idx" ON "Order"("createdById");
+
+-- CreateIndex
+CREATE INDEX "OrderItem_productId_idx" ON "OrderItem"("productId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "OrderApproval_orderId_key" ON "OrderApproval"("orderId");
+
+-- CreateIndex
+CREATE INDEX "OrderApproval_approverId_status_idx" ON "OrderApproval"("approverId", "status");
+
+-- AddForeignKey
+ALTER TABLE "User" ADD CONSTRAINT "User_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CustomerPrice" ADD CONSTRAINT "CustomerPrice_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CustomerPrice" ADD CONSTRAINT "CustomerPrice_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Order" ADD CONSTRAINT "Order_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Order" ADD CONSTRAINT "Order_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "OrderItem" ADD CONSTRAINT "OrderItem_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "OrderItem" ADD CONSTRAINT "OrderItem_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "OrderApproval" ADD CONSTRAINT "OrderApproval_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "OrderApproval" ADD CONSTRAINT "OrderApproval_approverId_fkey" FOREIGN KEY ("approverId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+</file>
+
+<file path="backend/prisma/migrations/20261209131207_setup_without_order_approval_model/migration.sql">
+/*
+  Warnings:
+
+  - You are about to drop the `OrderApproval` table. If the table is not empty, all the data it contains will be lost.
+  - Added the required column `basePrice` to the `Product` table without a default value. This is not possible if the table is not empty.
+
+*/
+-- DropForeignKey
+ALTER TABLE "OrderApproval" DROP CONSTRAINT "OrderApproval_approverId_fkey";
+
+-- DropForeignKey
+ALTER TABLE "OrderApproval" DROP CONSTRAINT "OrderApproval_orderId_fkey";
+
+-- AlterTable
+ALTER TABLE "Order" ADD COLUMN     "approvedAt" TIMESTAMP(3),
+ADD COLUMN     "approvedById" TEXT;
+
+-- AlterTable
+ALTER TABLE "Product" ADD COLUMN     "basePrice" DECIMAL(12,2) NOT NULL;
+
+-- DropTable
+DROP TABLE "OrderApproval";
+
+-- AddForeignKey
+ALTER TABLE "Order" ADD CONSTRAINT "Order_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+</file>
+
+<file path="backend/prisma/migrations/20261209135858_added_session_model/migration.sql">
+-- CreateTable
+CREATE TABLE "Session" (
+    "id" TEXT NOT NULL,
+    "tokenHash" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "revokedAt" TIMESTAMP(3),
+
+    CONSTRAINT "Session_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Session_tokenHash_key" ON "Session"("tokenHash");
+
+-- CreateIndex
+CREATE INDEX "Session_userId_expiresAt_idx" ON "Session"("userId", "expiresAt");
+
+-- CreateIndex
+CREATE INDEX "Session_expiresAt_idx" ON "Session"("expiresAt");
+
+-- AddForeignKey
+ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+</file>
+
+<file path="backend/prisma/migrations/migration_lock.toml">
+# Please do not edit this file manually
+# It should be added in your version-control system (e.g., Git)
+provider = "postgresql"
+</file>
+
+<file path="backend/prisma/seed.ts">
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import bcrypt from "bcrypt";
+import { OrderStatus, UserRole } from "../generated/prisma/enums.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { prisma } from "../lib/prisma.js";
+
+const demoPassword = process.env.SEED_PASSWORD ?? "DemoPass123!";
+const resetConfirmation = "ALLOW_DATABASE_RESET";
+const seededOrderId = "seed-order-acme-pending";
+
+function assertNotProduction(): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Seed and reset scripts are disabled in production.");
+  }
+}
+
+async function seedData(
+  tx: Prisma.TransactionClient,
+  passwordHash: string
+): Promise<void> {
+  await tx.company.upsert({
+    where: { id: "seed-company-acme" },
+    update: { name: "Acme Industrial Supply", approvalLimit: "2000.00" },
+    create: {
+      id: "seed-company-acme",
+      name: "Acme Industrial Supply",
+      approvalLimit: "2000.00",
+    },
+  });
+  await tx.company.upsert({
+    where: { id: "seed-company-northwind" },
+    update: { name: "Northwind Manufacturing", approvalLimit: "5000.00" },
+    create: {
+      id: "seed-company-northwind",
+      name: "Northwind Manufacturing",
+      approvalLimit: "5000.00",
+    },
+  });
+
+  const users = [
+    {
+      id: "seed-user-acme-admin",
+      email: "admin@acme.test",
+      name: "Alex Admin",
+      role: UserRole.COMPANY_ADMIN,
+      companyId: "seed-company-acme",
+    },
+    {
+      id: "seed-user-acme-buyer",
+      email: "buyer@acme.test",
+      name: "Bailey Buyer",
+      role: UserRole.BUYER,
+      companyId: "seed-company-acme",
+    },
+    {
+      id: "seed-user-acme-approver",
+      email: "approver@acme.test",
+      name: "Avery Approver",
+      role: UserRole.APPROVER,
+      companyId: "seed-company-acme",
+    },
+    {
+      id: "seed-user-northwind-admin",
+      email: "admin@northwind.test",
+      name: "Noah Northwind",
+      role: UserRole.COMPANY_ADMIN,
+      companyId: "seed-company-northwind",
+    },
+  ];
+
+  for (const user of users) {
+    await tx.user.upsert({
+      where: { id: user.id },
+      update: {
+        email: user.email,
+        name: user.name,
+        passwordHash,
+        role: user.role,
+        companyId: user.companyId,
+      },
+      create: {
+        ...user,
+        passwordHash,
+      },
+    });
+  }
+
+  const products = [
+    {
+      id: "seed-product-aluminium-profile",
+      sku: "ALU-4040",
+      name: "Aluminium profile 40 x 40 mm",
+      description: "Anodized modular aluminium profile.",
+      stockQuantity: 120,
+      basePrice: "24.50",
+    },
+    {
+      id: "seed-product-hex-bolt",
+      sku: "BOLT-M8-30",
+      name: "Hex bolt M8 x 30 mm",
+      description: "Zinc-plated steel hex bolt.",
+      stockQuantity: 500,
+      basePrice: "0.12",
+    },
+    {
+      id: "seed-product-assembly-gloves",
+      sku: "GLOVE-ASSEMBLY-L",
+      name: "Assembly gloves, size L",
+      description: "Reusable protective assembly gloves.",
+      stockQuantity: 80,
+      basePrice: "4.90",
+    },
+  ];
+
+  for (const product of products) {
+    await tx.product.upsert({
+      where: { id: product.id },
+      update: {
+        sku: product.sku,
+        name: product.name,
+        description: product.description,
+        stockQuantity: product.stockQuantity,
+        basePrice: product.basePrice,
+      },
+      create: product,
+    });
+  }
+
+  const prices = [
+    {
+      companyId: "seed-company-acme",
+      productId: "seed-product-aluminium-profile",
+      unitPrice: "22.00",
+      discountPercent: "10.00",
+    },
+    {
+      companyId: "seed-company-acme",
+      productId: "seed-product-hex-bolt",
+      unitPrice: "0.10",
+      discountPercent: null,
+    },
+    {
+      companyId: "seed-company-northwind",
+      productId: "seed-product-aluminium-profile",
+      unitPrice: "23.00",
+      discountPercent: "6.12",
+    },
+  ];
+
+  for (const price of prices) {
+    await tx.customerPrice.upsert({
+      where: {
+        companyId_productId: {
+          companyId: price.companyId,
+          productId: price.productId,
+        },
+      },
+      update: {
+        unitPrice: price.unitPrice,
+        discountPercent: price.discountPercent,
+        validUntil: null,
+      },
+      create: price,
+    });
+  }
+
+  await tx.order.deleteMany({ where: { id: seededOrderId } });
+  await tx.order.create({
+    data: {
+      id: seededOrderId,
+      companyId: "seed-company-acme",
+      createdById: "seed-user-acme-buyer",
+      status: OrderStatus.PENDING_APPROVAL,
+      totalAmount: "45.00",
+      items: {
+        create: [
+          {
+            productId: "seed-product-aluminium-profile",
+            sku: "ALU-4040",
+            quantity: 2,
+            unitPrice: "22.00",
+          },
+          {
+            productId: "seed-product-hex-bolt",
+            sku: "BOLT-M8-30",
+            quantity: 10,
+            unitPrice: "0.10",
+          },
+        ],
+      },
+    },
+  });
+}
+
+export async function seedDatabase(): Promise<void> {
+  assertNotProduction();
+  const passwordHash = await bcrypt.hash(demoPassword, 10);
+  await prisma.$transaction((tx) => seedData(tx, passwordHash));
+}
+
+export async function resetDatabase(): Promise<void> {
+  assertNotProduction();
+  if (process.env[resetConfirmation] !== "true") {
+    throw new Error(
+      `Set ${resetConfirmation}=true to confirm deleting all application data.`
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(demoPassword, 10);
+  await prisma.$transaction(async (tx) => {
+    await tx.session.deleteMany();
+    await tx.orderItem.deleteMany();
+    await tx.order.deleteMany();
+    await tx.customerPrice.deleteMany();
+    await tx.product.deleteMany();
+    await tx.user.deleteMany();
+    await tx.company.deleteMany();
+    await seedData(tx, passwordHash);
+  });
+}
+
+async function main(): Promise<void> {
+  if (process.argv.includes("--reset")) {
+    await resetDatabase();
+    console.info("Database data reset and demo data seeded.");
+  } else {
+    await seedDatabase();
+    console.info("Demo data seeded.");
+  }
+}
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main()
+    .catch((error: unknown) => {
+      console.error("Database seed operation failed:", error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
+</file>
+
+<file path="backend/src/controllers/.gitkeep">
+
+</file>
+
+<file path="backend/src/controllers/auth.controller.ts">
+import type { Request, Response } from "express";
+import { loginSchema } from "../validators/auth.schemas.js";
+import {
+  login as loginService,
+  revokeSession,
+} from "../services/auth.service.js";
+
+async function login(req: Request, res: Response) {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Invalid email or password format" });
+  }
+
+  try {
+    const result = await loginService({
+      email: parsed.data.email,
+      password: parsed.data.password,
+    });
+
+    if (!result) {
+      return res.status(401).json({ error: "Invalid email or password" });
+    }
+
+    res.cookie("session_token", result.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      expires: result.expiresAt,
+    });
+    res.json({
+      message: "Login successful",
+      user: result.user,
+    });
+  } catch (error) {
+    console.error("Error during login:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+function me(req: Request, res: Response) {
+  if (!req.auth) {
+    return res.status(401).json({ error: "Authentication required" });
+  }
+
+  return res.json({ user: req.auth.user });
+}
+
+async function logout(req: Request, res: Response) {
+  if (!req.auth) {
+    return res.status(401).json({ error: "Authentication required" });
+  }
+
+  try {
+    await revokeSession(req.auth.sessionId);
+    res.clearCookie("session_token", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+    });
+    return res.status(204).end();
+  } catch (error) {
+    console.error("Error during logout:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export { login, logout, me };
+</file>
+
+<file path="backend/src/controllers/product.controller.ts">
+import type { Request, Response } from "express";
+import { getProducts, getProductById } from "../services/product.service.js";
+import { productPaginationSchema } from "../validators/product.schemas.js";
+
+async function showProducts(req: Request, res: Response) {
+  const parsedQuery = productPaginationSchema.safeParse(req.query);
+  if (!parsedQuery.success) {
+    return res.status(400).json({ error: "Invalid pagination parameters" });
+  }
+
+  try {
+    const companyId = req.auth?.user.companyId;
+    const products = await getProducts(
+      parsedQuery.data.page,
+      parsedQuery.data.limit,
+      companyId
+    );
+
+    return res.json({ products });
+  } catch (error) {
+    console.error("Error retrieving products:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+async function showProductDetails(req: Request, res: Response) {
+  const { id } = req.params;
+
+  if (typeof id !== "string" || id.trim() === "") {
+    return res.status(400).json({ error: "Invalid product ID" });
+  }
+
+  try {
+    const companyId = req.auth?.user.companyId;
+    const product = await getProductById(id, companyId);
+
+    if (!product) {
+      return res.status(404).json({ error: "Product not found" });
+    }
+
+    return res.json({ product });
+  } catch (error) {
+    console.error("Error retrieving product:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export { showProducts, showProductDetails };
+</file>
+
+<file path="backend/src/middleware/.gitkeep">
+
+</file>
+
+<file path="backend/src/middleware/authenticate.ts">
+import type { Request, Response, NextFunction } from "express";
+import { authenticateSession } from "../services/auth.service.js";
+
+async function authenticate(req: Request, res: Response, next: NextFunction) {
+  const token: unknown = req.cookies?.session_token;
+  if (typeof token !== "string" || token.length === 0) {
+    return res.status(401).json({ error: "Authentication required" });
+  }
+
+  try {
+    const auth = await authenticateSession(token);
+    if (!auth) {
+      return res.status(401).json({ error: "Invalid or expired session" });
+    }
+
+    req.auth = auth;
+    return next();
+  } catch (error) {
+    console.error("Error authenticating session:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export { authenticate };
+</file>
+
+<file path="backend/src/middleware/authorize-role.ts">
+
+</file>
+
+<file path="backend/src/middleware/optionalAuthenticate.ts">
+import type { Request, Response, NextFunction } from "express";
+import { authenticateSession } from "../services/auth.service.js";
+
+async function optionalAuthenticate(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  const token: unknown = req.cookies?.session_token;
+
+  if (typeof token !== "string" || token.length === 0) {
+    return next(); // Gast
+  }
+
+  try {
+    const auth = await authenticateSession(token);
+
+    if (!auth) {
+      return res.status(401).json({ error: "Invalid or expired session" });
+    }
+
+    req.auth = auth;
+    return next();
+  } catch (error) {
+    console.error("Error authenticating optional session:", error);
+    return res.status(500).json({ error: "Internal server error" });
+  }
+}
+
+export { optionalAuthenticate };
+</file>
+
+<file path="backend/src/queries/loginQueries.ts">
+import { prisma } from "../../lib/prisma.js";
+
+async function getUserByEmail(email: string) {
+  const user = await prisma.user.findUnique({
+    where: { email },
+  });
+  return user;
+}
+
+async function createSession(
+  userId: string,
+  tokenHash: string,
+  expiresAt: Date
+) {
+  await prisma.session.create({
+    data: {
+      userId,
+      tokenHash,
+      expiresAt,
+    },
+  });
+}
+
+export { getUserByEmail, createSession };
+</file>
+
+<file path="backend/src/queries/productQueries.ts">
+import { prisma } from "../../lib/prisma.js";
+
+async function findAllProducts(page: number, limit: number) {
+  return prisma.product.findMany({
+    where: { isActive: true },
+    skip: (page - 1) * limit,
+    take: limit,
+    orderBy: {
+      createdAt: "desc",
+    },
+  });
+}
+
+async function findProductById(productId: string) {
+  return prisma.product.findFirst({
+    where: {
+      id: productId,
+      isActive: true,
+    },
+  });
+}
+
+async function findCustomerPrices(companyId: string, productIds: string[]) {
+  if (productIds.length === 0) {
+    return [];
+  }
+
+  const now = new Date();
+  return prisma.customerPrice.findMany({
+    where: {
+      companyId,
+      productId: { in: productIds },
+      validFrom: { lte: now },
+      OR: [{ validUntil: null }, { validUntil: { gte: now } }],
+    },
+    select: {
+      productId: true,
+      unitPrice: true,
+    },
+  });
+}
+
+export { findAllProducts, findCustomerPrices, findProductById };
+</file>
+
+<file path="backend/src/routes/auth.routes.ts">
+import { Router } from "express";
+import { login, logout, me } from "../controllers/auth.controller.js";
+import { authenticate } from "../middleware/authenticate.js";
+
+const authRouter = Router();
+
+authRouter.post("/login", login);
+authRouter.post("/logout", authenticate, logout);
+authRouter.get("/me", authenticate, me);
+
+export default authRouter;
+</file>
+
+<file path="backend/src/routes/product.routes.ts">
+import { Router } from "express";
+import {
+  showProducts,
+  showProductDetails,
+} from "../controllers/product.controller.js";
+import { optionalAuthenticate } from "../middleware/optionalAuthenticate.js";
+
+const productRouter = Router();
+productRouter.get("/", optionalAuthenticate, showProducts);
+productRouter.get("/:id", optionalAuthenticate, showProductDetails);
+
+export default productRouter;
+</file>
+
+<file path="backend/src/routes/stdRouter.ts">
+import { Router } from "express";
+const router = Router();
+
+router.get("/", (_req, res) => {
+  res.json("Hello!");
+});
+
+export default router;
+</file>
+
+<file path="backend/src/services/.gitkeep">
+
+</file>
+
+<file path="backend/src/services/auth.service.ts">
+import { createHash, randomBytes } from "node:crypto";
+import bcrypt from "bcrypt";
+import { createSession, getUserByEmail } from "../queries/loginQueries.js";
+import { prisma } from "../../lib/prisma.js";
+import type { AuthContext } from "../types/auth.js";
+
+type LoginInput = {
+  email: string;
+  password: string;
+};
+
+const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ *
+ * Logs in a user with the given email and password.
+ * and creates a session for the user if the credentials are valid.
+ *
+ * @param {LoginInput} param0 - An object containing the email and password of the user.
+ *
+ * @returns
+ */
+
+async function login({ email, password }: LoginInput) {
+  const user = await getUserByEmail(email);
+
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    return null;
+  }
+
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+
+  await createSession(user.id, tokenHash, expiresAt);
+
+  return {
+    token,
+    expiresAt,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      companyId: user.companyId,
+    },
+  };
+}
+
+async function authenticateSession(token: string): Promise<AuthContext | null> {
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const session = await prisma.session.findUnique({
+    where: { tokenHash },
+    select: {
+      id: true,
+      expiresAt: true,
+      revokedAt: true,
+      user: {
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          companyId: true,
+        },
+      },
+    },
+  });
+
+  if (
+    !session ||
+    session.revokedAt !== null ||
+    session.expiresAt <= new Date()
+  ) {
+    return null;
+  }
+
+  return {
+    sessionId: session.id,
+    user: session.user,
+  };
+}
+
+async function revokeSession(sessionId: string): Promise<void> {
+  await prisma.session.updateMany({
+    where: {
+      id: sessionId,
+      revokedAt: null,
+    },
+    data: {
+      revokedAt: new Date(),
+    },
+  });
+}
+
+export { authenticateSession, login, revokeSession };
+</file>
+
+<file path="backend/src/services/product.service.ts">
+import {
+  findAllProducts,
+  findCustomerPrices,
+  findProductById,
+} from "../queries/productQueries.js";
+
+async function getProducts(page: number, limit: number, companyId?: string) {
+  const products = await findAllProducts(page, limit);
+  const customerPrices =
+    companyId && products.length > 0
+      ? await findCustomerPrices(
+          companyId,
+          products.map((product) => product.id)
+        )
+      : [];
+  const pricesByProductId = new Map(
+    customerPrices.map((customerPrice) => [
+      customerPrice.productId,
+      customerPrice.unitPrice,
+    ])
+  );
+
+  return products.map((product) => ({
+    ...product,
+    price: pricesByProductId.get(product.id) ?? product.basePrice,
+  }));
+}
+
+async function getProductById(productId: string, companyId?: string) {
+  const product = await findProductById(productId);
+  if (!product) {
+    return null;
+  }
+
+  const customerPrices = companyId
+    ? await findCustomerPrices(companyId, [product.id])
+    : [];
+
+  return {
+    ...product,
+    price: customerPrices[0]?.unitPrice ?? product.basePrice,
+  };
+}
+
+export { getProducts, getProductById };
+</file>
+
+<file path="backend/src/types/auth.ts">
+import type { UserRole } from "../../generated/prisma/enums.js";
+
+export interface AuthContext {
+  sessionId: string;
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    role: UserRole;
+    companyId: string;
+  };
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: AuthContext;
+    }
+  }
+}
+</file>
+
+<file path="backend/src/validators/.gitkeep">
+
+</file>
+
+<file path="backend/src/validators/auth.schemas.ts">
+import { z } from "zod";
+
+export const loginSchema = z.object({
+  email: z.email(),
+  password: z.string().min(1),
+});
+
+export type LoginInput = z.infer<typeof loginSchema>;
+</file>
+
+<file path="backend/src/app.ts">
+import "dotenv/config";
+import express from "express";
+import cookieParser from "cookie-parser";
+import stdRouter from "./routes/stdRouter.js";
+import authRouter from "./routes/auth.routes.js";
+import productRouter from "./routes/product.routes.js";
+import cartRouter from "./routes/cart.routes.js";
+
+const app = express();
+const port = Number(process.env.PORT ?? 3000);
+
+app.use(express.json());
+app.use(cookieParser());
+
+app.use("/api/auth", authRouter);
+app.use("/api/products", productRouter);
+app.use("/api/cart", cartRouter);
+app.use("/", stdRouter);
+
+app.listen(port, () => {
+  console.log(`Server running on port ${port}`);
+});
+</file>
+
+<file path="backend/.gitignore">
+node_modules
+# Keep environment variables out of version control
+.env
+
+/generated/prisma
+</file>
+
+<file path="backend/script.ts">
+import { prisma } from "./lib/prisma.js";
+
+async function main(): Promise<void> {
+  const companyCount = await prisma.company.count();
+  console.info(`Database connection successful. Companies: ${companyCount}`);
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error("Database check failed:", error);
+  process.exitCode = 1;
+} finally {
+  await prisma.$disconnect();
+}
+</file>
+
+<file path="backend/skills-lock.json">
+{
+  "version": 1,
+  "skills": {
+    "prisma-cli": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-cli/SKILL.md",
+      "computedHash": "129e77cba93984b88d66cf0f66d5788f5487431f17f189a1ab2d839976874e3b"
+    },
+    "prisma-client-api": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-client-api/SKILL.md",
+      "computedHash": "cbbabff961c8e16b2d59f8c1ffb4e7e20be52154e778ab95121e0211d6d09969"
+    },
+    "prisma-compute": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-compute/SKILL.md",
+      "computedHash": "c84ca5f84cc5cfca9f8e2dada066b1833143d6f325f70c12a16746c3c4eee2ed"
+    },
+    "prisma-database-setup": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-database-setup/SKILL.md",
+      "computedHash": "6a991a2530a6da7131e3fc71c353e8278702d0146b8b6e1d2fdfc2d3d0a21bd2"
+    },
+    "prisma-driver-adapter-implementation": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-driver-adapter-implementation/SKILL.md",
+      "computedHash": "cc487f1bf36f616ddb3a9478b3527d288dd706d77a9e5dbee9af52dca1eee8e4"
+    },
+    "prisma-mongodb-upgrade": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-mongodb-upgrade/SKILL.md",
+      "computedHash": "b94149ad5f1ec269dfd717b321538de6d39943b2ae6721a0d82302057f57ae18"
+    },
+    "prisma-postgres": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-postgres/SKILL.md",
+      "computedHash": "0422727e18019add9208b86ce862964025acc011ff31fba1d59a01b836bd6272"
+    },
+    "prisma-postgres-setup": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-postgres-setup/SKILL.md",
+      "computedHash": "5dbcf5a488d7cb7136340b86dcf781d6d92cf793f92c105ef644ac31ccac4d3b"
+    },
+    "prisma-upgrade-v7": {
+      "source": "prisma/skills",
+      "sourceType": "github",
+      "skillPath": "prisma-upgrade-v7/SKILL.md",
+      "computedHash": "0e07dc2831f86cf27627df914db43d862b0fc75d72c1f9070434aab7940bad7c"
+    }
+  }
+}
+</file>
+
+<file path="frontend/src/components/ui/.gitkeep">
+
+</file>
+
+<file path="frontend/src/features/auth/.gitkeep">
+
+</file>
+
+<file path="frontend/src/features/catalog/.gitkeep">
+
+</file>
+
+<file path="frontend/src/features/orders/.gitkeep">
+
+</file>
+
+<file path="frontend/src/features/quick-order/.gitkeep">
+
+</file>
+
+<file path="frontend/src/hooks/.gitkeep">
+
+</file>
+
+<file path="frontend/src/pages/.gitkeep">
+
+</file>
+
+<file path="frontend/src/services/api.ts">
+// Central API base URL; Vite forwards /api to the backend during development.
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+</file>
+
+<file path="frontend/src/tests/setup.ts">
+import { afterEach } from "vitest";
+import { cleanup } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+
+afterEach(() => {
+  cleanup();
+});
+</file>
+
+<file path="frontend/src/App.css">
+.counter {
+  font-size: 16px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 2px solid transparent;
+  transition: border-color 0.3s;
+  margin-bottom: 24px;
+
+  &:hover {
+    border-color: var(--accent-border);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.hero {
+  position: relative;
+
+  .base,
+  .framework,
+  .vite {
+    inset-inline: 0;
+    margin: 0 auto;
+  }
+
+  .base {
+    width: 170px;
+    position: relative;
+    z-index: 0;
+  }
+
+  .framework,
+  .vite {
+    position: absolute;
+  }
+
+  .framework {
+    z-index: 1;
+    top: 34px;
+    height: 28px;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
+      scale(1.4);
+  }
+
+  .vite {
+    z-index: 0;
+    top: 107px;
+    height: 26px;
+    width: auto;
+    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
+      scale(0.8);
+  }
+}
+
+#center {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+  place-content: center;
+  place-items: center;
+  flex-grow: 1;
+
+  @media (max-width: 1024px) {
+    padding: 32px 20px 24px;
+    gap: 18px;
+  }
+}
+
+#next-steps {
+  display: flex;
+  border-top: 1px solid var(--border);
+  text-align: left;
+
+  & > div {
+    flex: 1 1 0;
+    padding: 32px;
+    @media (max-width: 1024px) {
+      padding: 24px 20px;
+    }
+  }
+
+  .icon {
+    margin-bottom: 16px;
+    width: 22px;
+    height: 22px;
+  }
+
+  @media (max-width: 1024px) {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+#docs {
+  border-right: 1px solid var(--border);
+
+  @media (max-width: 1024px) {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+#next-steps ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+  margin: 32px 0 0;
+
+  .logo {
+    height: 18px;
+  }
+
+  a {
+    color: var(--text-h);
+    font-size: 16px;
+    border-radius: 6px;
+    background: var(--social-bg);
+    display: flex;
+    padding: 6px 12px;
+    align-items: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: box-shadow 0.3s;
+
+    &:hover {
+      box-shadow: var(--shadow);
+    }
+    .button-icon {
+      height: 18px;
+      width: 18px;
+    }
+  }
+
+  @media (max-width: 1024px) {
+    margin-top: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+
+    li {
+      flex: 1 1 calc(50% - 8px);
+    }
+
+    a {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
+}
+
+#spacer {
+  height: 88px;
+  border-top: 1px solid var(--border);
+  @media (max-width: 1024px) {
+    height: 48px;
+  }
+}
+
+.ticks {
+  position: relative;
+  width: 100%;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: -4.5px;
+    border: 5px solid transparent;
+  }
+
+  &::before {
+    left: 0;
+    border-left-color: var(--border);
+  }
+  &::after {
+    right: 0;
+    border-right-color: var(--border);
+  }
+}
+</file>
+
+<file path="frontend/src/App.test.tsx">
+import { render, screen } from "@testing-library/react";
+import { describe, expect, test } from "vitest";
+import App from "./App";
+
+describe("App Komponente", () => {
+  test("Rendert die Vite und React Überschriften", () => {
+    render(<App />);
+    expect(screen.getByText("Get started")).toBeInTheDocument();
+  });
+});
+</file>
+
+<file path="frontend/src/App.tsx">
+import { useState } from "react";
+import reactLogo from "./assets/react.svg";
+import viteLogo from "./assets/vite.svg";
+import heroImg from "./assets/hero.png";
+import "./App.css";
+
+function App() {
+  const [count, setCount] = useState(0);
+
+  return (
+    <>
+      <section id="center">
+        <div className="hero">
+          <img src={heroImg} className="base" width="170" height="179" alt="" />
+          <img src={reactLogo} className="framework" alt="React logo" />
+          <img src={viteLogo} className="vite" alt="Vite logo" />
+        </div>
+        <div>
+          <h1>Get started</h1>
+          <p>
+            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
+          </p>
+        </div>
+        <button
+          type="button"
+          className="counter"
+          onClick={() => setCount((count) => count + 1)}
+        >
+          Count is {count}
+        </button>
+      </section>
+
+      <div className="ticks"></div>
+
+      <section id="next-steps">
+        <div id="docs">
+          <svg className="icon" role="presentation" aria-hidden="true">
+            <use href="/icons.svg#documentation-icon"></use>
+          </svg>
+          <h2>Documentation</h2>
+          <p>Your questions, answered</p>
+          <ul>
+            <li>
+              <a href="https://vite.dev/" target="_blank">
+                <img className="logo" src={viteLogo} alt="" />
+                Explore Vite
+              </a>
+            </li>
+            <li>
+              <a href="https://react.dev/" target="_blank">
+                <img className="button-icon" src={reactLogo} alt="" />
+                Learn more
+              </a>
+            </li>
+          </ul>
+        </div>
+        <div id="social">
+          <svg className="icon" role="presentation" aria-hidden="true">
+            <use href="/icons.svg#social-icon"></use>
+          </svg>
+          <h2>Connect with us</h2>
+          <p>Join the Vite community</p>
+          <ul>
+            <li>
+              <a href="https://github.com/vitejs/vite" target="_blank">
+                <svg
+                  className="button-icon"
+                  role="presentation"
+                  aria-hidden="true"
+                >
+                  <use href="/icons.svg#github-icon"></use>
+                </svg>
+                GitHub
+              </a>
+            </li>
+            <li>
+              <a href="https://chat.vite.dev/" target="_blank">
+                <svg
+                  className="button-icon"
+                  role="presentation"
+                  aria-hidden="true"
+                >
+                  <use href="/icons.svg#discord-icon"></use>
+                </svg>
+                Discord
+              </a>
+            </li>
+            <li>
+              <a href="https://x.com/vite_js" target="_blank">
+                <svg
+                  className="button-icon"
+                  role="presentation"
+                  aria-hidden="true"
+                >
+                  <use href="/icons.svg#x-icon"></use>
+                </svg>
+                X.com
+              </a>
+            </li>
+            <li>
+              <a href="https://bsky.app/profile/vite.dev" target="_blank">
+                <svg
+                  className="button-icon"
+                  role="presentation"
+                  aria-hidden="true"
+                >
+                  <use href="/icons.svg#bluesky-icon"></use>
+                </svg>
+                Bluesky
+              </a>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <div className="ticks"></div>
+      <section id="spacer"></section>
+    </>
+  );
+}
+
+export default App;
+</file>
+
+<file path="frontend/src/main.tsx">
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./index.css";
+import App from "./App";
+
+const rootElement = document.getElementById("root");
+
+if (!rootElement) {
+  throw new Error('Root element "#root" was not found.');
+}
+
+createRoot(rootElement).render(
+  <StrictMode>
+    <App />
+  </StrictMode>
+);
+</file>
+
+<file path="frontend/README.md">
+Template that includes 
+-Vite
+-vitest
+-React Testing Library
+-jsdom
+-react router
+</file>
+
+<file path="frontend/tsconfig.json">
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "Bundler",
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": ["vite/client", "vitest/globals"]
+  },
+  "include": ["src"]
+}
+</file>
+
+<file path=".gitignore">
+# Keep environment variables out of version control
+.env
+
+/generated/prisma
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+</file>
+
+<file path=".prettierrc">
+{
+  "semi": true,
+  "tabWidth": 2,
+  "printWidth": 80,
+  "singleQuote": false,
+  "trailingComma": "es5",
+  "useTabs": false
+}
+</file>
+
+<file path="backend/lib/prisma.ts">
+import "dotenv/config";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../generated/prisma/client.js";
+
+const connectionString = `${process.env.DATABASE_URL}`;
+
+const adapter = new PrismaPg({ connectionString });
+const prisma = new PrismaClient({ adapter });
+
+export { prisma };
+</file>
+
+<file path="backend/prisma/schema.prisma">
+// Prisma schema for the initial B2B shop data model.
+// The connection URL is configured in prisma7.config.ts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  BUYER
+  APPROVER
+  COMPANY_ADMIN
+}
+
+enum OrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  SUBMITTED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Company {
+  id             String          @id @default(cuid())
+  name           String
+  approvalLimit  Decimal         @default(2000) @db.Decimal(12, 2)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  users          User[]
+  customerPrices CustomerPrice[]
+  orders         Order[]
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String
+  passwordHash   String
+  role           UserRole  @default(BUYER)
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id])
+  createdAt      DateTime  @default(now())
+  orders         Order[]   @relation("OrderCreatedBy")
+  approvedOrders Order[]   @relation("OrderApprovedBy")
+  sessions       Session[]
+
+  @@index([companyId])
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Product {
+  id             String          @id @default(cuid())
+  sku            String          @unique
+  name           String
+  description    String?
+  stockQuantity  Int             @default(0)
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  basePrice      Decimal         @db.Decimal(12, 2)
+  customerPrices CustomerPrice[]
+  orderItems     OrderItem[]
+}
+
+model CustomerPrice {
+  companyId       String
+  productId       String
+  unitPrice       Decimal   @db.Decimal(12, 2)
+  discountPercent Decimal?  @db.Decimal(5, 2)
+  validFrom       DateTime  @default(now())
+  validUntil      DateTime?
+  company         Company   @relation(fields: [companyId], references: [id])
+  product         Product   @relation(fields: [productId], references: [id])
+
+  @@id([companyId, productId])
+  @@index([productId])
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  companyId    String
+  createdById  String
+  status       OrderStatus @default(DRAFT)
+  totalAmount  Decimal     @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  company      Company     @relation(fields: [companyId], references: [id])
+  createdBy    User        @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  items        OrderItem[]
+  approvedAt   DateTime?
+  approvedById String?
+  approvedBy   User?       @relation("OrderApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([companyId, createdAt])
+  @@index([createdById])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  sku       String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@index([productId])
+}
+
+/**
+ * model OrderApproval {
+ * id          String         @id @default(cuid())
+ * orderId     String         @unique
+ * approverId  String?
+ * status      ApprovalStatus @default(PENDING)
+ * requestedAt DateTime       @default(now())
+ * decidedAt   DateTime?
+ * order       Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+ * approver    User?          @relation("OrderApprovedBy", fields: [approverId], references: [id])
+ * @@index([approverId, status])
+ * }
+ */
+</file>
+
+<file path="backend/package.json">
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.0",
+    "@prisma/client": "^7.10.0",
+    "bcrypt": "^6.0.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "ejs": "^6.0.1",
+    "express": "^5.2.1",
+    "express-validator": "^7.3.2",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.3",
+    "@types/pg": "^8.23.1",
+    "prisma": "^7.10.0",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.23.15"
+  },
+  "scripts": {
+    "dev": "tsx watch src/app.ts",
+    "typecheck": "prisma generate && tsc --noEmit",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "start": "node dist/src/app.js",
+    "db:check": "prisma generate && tsx script.ts",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset": "tsx prisma/seed.ts --reset"
+  }
+}
+</file>
+
+<file path="backend/prisma7.config.ts">
+// This file was generated by Prisma, and assumes you have installed the following:
+// npm install --save-dev prisma dotenv
+import "dotenv/config";
+import { defineConfig } from "prisma/config";
+
+const databaseUrl = process.env["DATABASE_URL"];
+
+export default defineConfig({
+  schema: "prisma/schema.prisma",
+  migrations: {
+    path: "prisma/migrations",
+  },
+  datasource: databaseUrl ? { url: databaseUrl } : {},
+});
+</file>
+
+<file path="backend/tsconfig.json">
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "ES2022",
+    "rootDir": ".",
+    "outDir": "dist",
+    "types": ["node"],
+    "sourceMap": true,
+    "noEmitOnError": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "lib/**/*.ts", "script.ts", "prisma7.config.ts"],
+  "exclude": ["node_modules", "dist", "generated"]
+}
+</file>
+
+<file path="frontend/src/index.css">
+@import "tailwindcss";
+
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, "Segoe UI", Roboto, sans-serif;
+  --heading: system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+</file>
+
+<file path="frontend/eslint.config.js">
+import js from "@eslint/js";
+import globals from "globals";
+import reactHooks from "eslint-plugin-react-hooks";
+import reactRefresh from "eslint-plugin-react-refresh";
+import tseslint from "typescript-eslint";
+import { defineConfig, globalIgnores } from "eslint/config";
+
+export default defineConfig([
+  globalIgnores(["dist"]),
+  {
+    files: ["**/*.{js,jsx}"],
+    extends: [
+      js.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    extends: [
+      tseslint.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+]);
+</file>
+
+<file path="frontend/index.html">
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>shopping-site-react</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+</file>
+
+<file path="frontend/package.json">
+{
+  "name": "frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "lint": "eslint .",
+    "preview": "vite preview",
+    "test": "vitest"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.6",
+    "papaparse": "^5.7.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "^7.17.0",
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "eslint": "^10.3.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.2",
+    "globals": "^17.6.0",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.0.12",
+    "vite-plugin-svgr": "^5.2.0",
+    "vitest": "^4.1.8"
+  }
+}
+</file>
+
+<file path="frontend/vite.config.js">
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import svgr from "vite-plugin-svgr"; //
+import tailwindcss from "@tailwindcss/vite";
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react(), svgr(), tailwindcss()],
+  server: {
+    proxy: {
+      "/api": {
+        target: "http://localhost:3000",
+        changeOrigin: true,
+      },
+    },
+  },
+  test: {
+    globals: true, // Erlaubt describe, test, expect ohne Import
+    environment: "jsdom", // Simuliert den Browser
+    setupFiles: "./src/tests/setup.ts", // Lädt globale Test-Einstellungen
+  },
+});
+</file>
+
+<file path="package.json">
+{
+  "name": "b2b-shop",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n \"BACKEND,FRONTEND\" -c \"blue,green\" \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "concurrently": "^8.2.2",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.0.0",
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express-rate-limit": "^8.7.5"
+  }
+}
+</file>
+
+</files>

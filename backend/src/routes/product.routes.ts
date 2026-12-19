@@ -6,7 +6,7 @@ import {
 import { optionalAuthenticate } from "../middleware/optionalAuthenticate.js";
 
 const productRouter = Router();
-productRouter.get("/products", optionalAuthenticate, showProducts);
-productRouter.get("/products/:id", optionalAuthenticate, showProductDetails);
+productRouter.get("/", optionalAuthenticate, showProducts);
+productRouter.get("/:id", optionalAuthenticate, showProductDetails);
 
 export default productRouter;
